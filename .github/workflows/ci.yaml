@@ -76,7 +76,14 @@ jobs:
         shell: bash
         run: |
           npm run check
-          test -z "$(git status --porcelain -- dist/)"
+          status="$(git status --porcelain -- dist/)"
+          if [ -n "$status" ]; then
+            printf '%s\n' "$status"
+            git ls-files --eol -- dist/
+            git diff --stat -- dist/
+            git diff -- dist/ | head -n 80 || true
+            exit 1
+          fi
 
       - name: Run unit, bundle, and live semrel integration tests
         shell: bash
