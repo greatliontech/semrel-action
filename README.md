@@ -63,6 +63,7 @@ jobs:
 > **Requirements:**
 > - `sign-tag: gitsign` requires **`semrel >= 0.7.1`** (`semrel <= 0.7.0` does not peel annotated Git tags, so `semrel-action` fails closed if paired with `semrel <= 0.7.0` or when a repository's release tag is an annotated tag under `semrel <= 0.7.0`).
 > - Cannot be combined with `draft: true` (a signed tag push immediately publishes the tag and records an entry in the public Sigstore Rekor transparency log, even for private repositories).
+> - Defaults `gitsign` to **offline Rekor mode** (`offline`, overriding any ambient `git config gitsign.rekorMode`) so the signed tag embeds the Rekor `TransparencyLogEntry` unsigned CMS attribute (OID `1.3.6.1.4.1.57264.3.1`) for fully offline verification (for example via `pb dep verify` / `greatliontech/provenance`). Set `GITSIGN_REKOR_MODE=online` in the step or job `env:` to opt out.
 > - Recommended: set `persist-credentials: false` on `actions/checkout` (as a safeguard, `semrel-action` also clears persisted `http.*.extraheader` entries during `git push`).
 
 ```yaml
@@ -119,7 +120,7 @@ steps:
 | `mark-prerelease` | Mark the GitHub Release as a prerelease: `auto` (true when `next-version` has a SemVer prerelease segment), `true`, or `false`. | `auto` |
 | `make-latest` | GitHub Releases `make_latest` flag: `auto` (`false` for draft or prerelease releases, otherwise `true`), `true`, `false`, or `legacy`. Explicitly passing `true` for a draft or prerelease fails fast. | `auto` |
 | `floating-major` | When `true` and a non-draft, non-prerelease release is created, create or force-update the floating major tag (for example `v0` or `v1`). | `false` |
-| `sign-tag` | Tag signing mode: `none` (GitHub Release API tag) or `gitsign` (keyless Sigstore OIDC annotated tag; requires `id-token: write`, `semrel >= 0.7.1`, and `draft: false`). | `none` |
+| `sign-tag` | Tag signing mode: `none` (GitHub Release API tag) or `gitsign` (keyless Sigstore OIDC annotated tag; defaults to offline Rekor mode overriding ambient `git config` — override via `GITSIGN_REKOR_MODE` env var; requires `id-token: write`, `semrel >= 0.7.1`, and `draft: false`). | `none` |
 | `gitsign-version` | Exact `sigstore/gitsign` release tag to install and SHA-256-verify when `sign-tag` is `gitsign`. | `v0.18.0` |
 | `gitsign-path` | Explicit path (absolute or relative to `GITHUB_WORKSPACE`) to a pre-installed `gitsign` executable. | `""` |
 | `dry-run` | Compute versions and release notes without creating/pushing Git tags or GitHub Releases. | `false` |

@@ -59,7 +59,7 @@ inputs:
     required: false
     default: "false"
   sign-tag:
-    description: "Tag signing mode when creating releases: 'none' (GitHub Release API tag) or 'gitsign' (keyless Sigstore OIDC annotated tag; requires id-token: write, semrel >= 0.7.1, and draft: false)."
+    description: "Tag signing mode when creating releases: 'none' (GitHub Release API tag) or 'gitsign' (keyless Sigstore OIDC annotated tag; defaults to offline Rekor mode embedding OID 1.3.6.1.4.1.57264.3.1 and overrides ambient git config gitsign.rekorMode — set GITSIGN_REKOR_MODE env var to override; requires id-token: write, semrel >= 0.7.1, and draft: false)."
     required: false
     default: "none"
   gitsign-version:

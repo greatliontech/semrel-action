@@ -486,6 +486,7 @@ export async function runAction(options: {
       targetSha,
       gitsignPath: gitsignBin,
       env,
+      platform: process.platform,
     });
     info(`Pushing signed tag ${safeNextTag}...`, stream);
     await pushTagWithToken({
@@ -559,6 +560,7 @@ export async function runAction(options: {
           force: true,
           message: `Release ${safeNextTag} (${plannedFloatingTag})`,
           env,
+          platform: process.platform,
         });
         await pushTagWithToken({
           workingDir: workingDir!,

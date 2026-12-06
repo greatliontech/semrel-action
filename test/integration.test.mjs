@@ -10,7 +10,7 @@ import { describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import * as zlib from 'node:zlib';
 
-import { pushTagWithToken } from '../out/git.js';
+import { createGitsignAnnotatedTag, pushTagWithToken } from '../out/git.js';
 import { upsertFloatingTagRef } from '../out/github.js';
 import { requestGitHub } from '../out/http.js';
 import { mapPlatform, resolveAndInstallGitsign, resolveAndInstallSemrel } from '../out/install.js';
@@ -1175,14 +1175,29 @@ else process.exit(2);
 `,
       );
 
+      const gitsignLog = path.join(tmp, 'gitsign-invocations.jsonl');
       const fakeGitsign = makeFakeExecutable(
         toolsDir,
         'gitsign',
         `
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 const fdIdx = args.findIndex((a) => a.startsWith('--status-fd='));
 const fd = fdIdx !== -1 ? Number(args[fdIdx].split('=')[1]) : 2;
+let gitCfgRekorMode = null;
+try {
+  gitCfgRekorMode = execFileSync('git', ['config', '--get', 'gitsign.rekorMode'], { encoding: 'utf8' }).trim();
+} catch {
+  gitCfgRekorMode = null;
+}
+if (process.env.FAKE_GITSIGN_LOG) {
+  const envKeys = Object.keys(process.env).filter((k) => k.toLowerCase() === 'gitsign_rekor_mode');
+  fs.appendFileSync(
+    process.env.FAKE_GITSIGN_LOG,
+    JSON.stringify({ envRekorMode: process.env.GITSIGN_REKOR_MODE ?? null, gitCfgRekorMode, envKeys }) + '\\n',
+  );
+}
 process.stdin.resume();
 process.stdin.on('end', () => {
   fs.writeSync(fd, '[GNUPG:] BEGIN_SIGNING\\n');
@@ -1253,10 +1268,29 @@ process.stdin.on('end', () => {
           );
         },
         async (apiBase) => {
+          const emptyGitConfig = path.join(tmp, 'empty.gitconfig');
+          fs.writeFileSync(emptyGitConfig, '');
+          const defaultEnv = { ...process.env };
+          for (const k of Object.keys(defaultEnv)) {
+            const lk = k.toLowerCase();
+            if (
+              lk === 'gitsign_rekor_mode' ||
+              lk === 'git_config_parameters' ||
+              lk === 'git_config_count'
+            ) {
+              delete defaultEnv[k];
+            }
+          }
+          defaultEnv.GIT_CONFIG_GLOBAL = emptyGitConfig;
+          defaultEnv.GIT_CONFIG_NOSYSTEM = '1';
+
+          // 1. Even when ambient git config sets gitsign.rekorMode=online, default signing enforces offline mode.
+          execFileSync('git', ['config', 'gitsign.rekorMode', 'online'], { cwd: repoDir });
           const result = await runAction({
             env: {
-              ...process.env,
+              ...defaultEnv,
               FAKE_VER: '0.7.1',
+              FAKE_GITSIGN_LOG: gitsignLog,
               GITHUB_WORKSPACE: repoDir,
               GITHUB_REPOSITORY: 'greatliontech/rules',
               GITHUB_API_URL: apiBase,
@@ -1275,6 +1309,8 @@ process.stdin.on('end', () => {
           assert.equal(result.tagSigned, true);
           assert.equal(result.floatingTag, 'v0');
 
+          // 2. Explicit padded GITSIGN_REKOR_MODE=' online ' overrides conflicting ambient git config offline.
+          execFileSync('git', ['config', 'gitsign.rekorMode', 'offline'], { cwd: repoDir });
           // Partial state: release API fails after signed tag push -> outputs tag-signed=true.
           failReleaseApi = true;
           const partialOut = path.join(tmp, 'partial.out');
@@ -1282,9 +1318,11 @@ process.stdin.on('end', () => {
             () =>
               runAction({
                 env: {
-                  ...process.env,
+                  ...defaultEnv,
                   FAKE_VER: '0.7.1',
                   FAKE_NEXT: 'v0.2.0',
+                  FAKE_GITSIGN_LOG: gitsignLog,
+                  GITSIGN_REKOR_MODE: ' online ',
                   GITHUB_WORKSPACE: repoDir,
                   GITHUB_REPOSITORY: 'greatliontech/rules',
                   GITHUB_API_URL: apiBase,
@@ -1302,6 +1340,72 @@ process.stdin.on('end', () => {
             /AFTER signed tag "v0\.2\.0" was already pushed/,
           );
           assert.equal(parseGitHubOutput(partialOut)['tag-signed'], 'true');
+
+          // 3. Explicit GITSIGN_REKOR_MODE='offline' overrides conflicting ambient git config online.
+          execFileSync('git', ['config', 'gitsign.rekorMode', 'online'], { cwd: repoDir });
+          await createGitsignAnnotatedTag({
+            workingDir: repoDir,
+            tagName: 'v0.3.0',
+            targetSha: headSha,
+            gitsignPath: fakeGitsign,
+            env: { ...defaultEnv, FAKE_GITSIGN_LOG: gitsignLog, GITSIGN_REKOR_MODE: 'offline' },
+          });
+
+          // 4. Whitespace-only GITSIGN_REKOR_MODE defaults to offline and does not forward whitespace.
+          await createGitsignAnnotatedTag({
+            workingDir: repoDir,
+            tagName: 'v0.3.1',
+            targetSha: headSha,
+            gitsignPath: fakeGitsign,
+            env: { ...defaultEnv, FAKE_GITSIGN_LOG: gitsignLog, GITSIGN_REKOR_MODE: '   ' },
+          });
+
+          // 5. Windows case-insensitive lookup & deduplication on plain-object env.
+          execFileSync('git', ['config', 'gitsign.rekorMode', 'offline'], { cwd: repoDir });
+          await createGitsignAnnotatedTag({
+            workingDir: repoDir,
+            tagName: 'v0.3.2',
+            targetSha: headSha,
+            gitsignPath: fakeGitsign,
+            platform: 'win32',
+            env: { ...defaultEnv, FAKE_GITSIGN_LOG: gitsignLog, gitsign_rekor_mode: ' online ' },
+          });
+          await createGitsignAnnotatedTag({
+            workingDir: repoDir,
+            tagName: 'v0.3.3',
+            targetSha: headSha,
+            gitsignPath: fakeGitsign,
+            platform: 'win32',
+            env: { ...defaultEnv, FAKE_GITSIGN_LOG: gitsignLog, gitsign_rekor_mode: '   ' },
+          });
+
+          // 6. Multiline GITSIGN_REKOR_MODE fails closed.
+          await assert.rejects(
+            () =>
+              createGitsignAnnotatedTag({
+                workingDir: repoDir,
+                tagName: 'v0.3.4',
+                targetSha: headSha,
+                gitsignPath: fakeGitsign,
+                env: { ...defaultEnv, GITSIGN_REKOR_MODE: 'offline\nbad' },
+              }),
+            /Invalid GITSIGN_REKOR_MODE/,
+          );
+
+          const invocations = fs
+            .readFileSync(gitsignLog, 'utf8')
+            .trim()
+            .split(/\r?\n/)
+            .map((line) => JSON.parse(line));
+          assert.deepEqual(invocations, [
+            { envRekorMode: 'offline', gitCfgRekorMode: 'offline', envKeys: ['GITSIGN_REKOR_MODE'] },
+            { envRekorMode: 'offline', gitCfgRekorMode: 'offline', envKeys: ['GITSIGN_REKOR_MODE'] },
+            { envRekorMode: 'online', gitCfgRekorMode: 'online', envKeys: ['GITSIGN_REKOR_MODE'] },
+            { envRekorMode: 'offline', gitCfgRekorMode: 'offline', envKeys: ['GITSIGN_REKOR_MODE'] },
+            { envRekorMode: 'offline', gitCfgRekorMode: 'offline', envKeys: ['GITSIGN_REKOR_MODE'] },
+            { envRekorMode: 'online', gitCfgRekorMode: 'online', envKeys: ['GITSIGN_REKOR_MODE'] },
+            { envRekorMode: 'offline', gitCfgRekorMode: 'offline', envKeys: ['GITSIGN_REKOR_MODE'] },
+          ]);
         },
       );
 

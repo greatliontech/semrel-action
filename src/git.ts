@@ -71,9 +71,32 @@ export async function createGitsignAnnotatedTag(options: {
   force?: boolean;
   message?: string;
   env: NodeJS.ProcessEnv;
+  platform?: NodeJS.Platform;
 }): Promise<void> {
   const safeTag = assertSafeTagName(options.tagName);
   const msg = options.message ?? `Release ${safeTag}`;
+  const hostPlatform = options.platform ?? process.platform;
+  const signEnv: NodeJS.ProcessEnv = { ...options.env };
+  let rawRekorMode = '';
+  if (hostPlatform === 'win32') {
+    for (const k of Object.keys(signEnv)) {
+      if (k.toLowerCase() === 'gitsign_rekor_mode') {
+        rawRekorMode = signEnv[k] ?? '';
+        delete signEnv[k];
+      }
+    }
+  } else {
+    rawRekorMode = signEnv.GITSIGN_REKOR_MODE ?? '';
+  }
+  const effectiveRekorMode = rawRekorMode.trim() || 'offline';
+  if (/[\r\n\0]/.test(effectiveRekorMode)) {
+    throw new Error('Invalid GITSIGN_REKOR_MODE: must be a single line without control characters');
+  }
+  // Always set both GITSIGN_REKOR_MODE and -c gitsign.rekorMode=<mode> (defaulting
+  // to 'offline') so signed tags embed the TransparencyLogEntry unsigned CMS
+  // attribute (OID 1.3.6.1.4.1.57264.3.1) for offline verification and explicit
+  // GITSIGN_REKOR_MODE values take monotonic precedence over ambient git config.
+  signEnv.GITSIGN_REKOR_MODE = effectiveRekorMode;
   const args = [
     '-c',
     'user.name=github-actions[bot]',
@@ -85,6 +108,8 @@ export async function createGitsignAnnotatedTag(options: {
     `gpg.x509.program=${options.gitsignPath}`,
     '-c',
     'tag.gpgSign=true',
+    '-c',
+    `gitsign.rekorMode=${effectiveRekorMode}`,
     'tag',
     '-s',
   ];
@@ -95,7 +120,7 @@ export async function createGitsignAnnotatedTag(options: {
 
   const res = await execCommand('git', args, {
     cwd: options.workingDir,
-    env: options.env,
+    env: signEnv,
   });
   if (res.exitCode !== 0) {
     throw new Error(

@@ -641,6 +641,24 @@ async function findAnnotatedTag(workingDir, env, predicate) {
 async function createGitsignAnnotatedTag(options) {
   const safeTag = assertSafeTagName(options.tagName);
   const msg = options.message ?? `Release ${safeTag}`;
+  const hostPlatform = options.platform ?? process.platform;
+  const signEnv = { ...options.env };
+  let rawRekorMode = "";
+  if (hostPlatform === "win32") {
+    for (const k of Object.keys(signEnv)) {
+      if (k.toLowerCase() === "gitsign_rekor_mode") {
+        rawRekorMode = signEnv[k] ?? "";
+        delete signEnv[k];
+      }
+    }
+  } else {
+    rawRekorMode = signEnv.GITSIGN_REKOR_MODE ?? "";
+  }
+  const effectiveRekorMode = rawRekorMode.trim() || "offline";
+  if (/[\r\n\0]/.test(effectiveRekorMode)) {
+    throw new Error("Invalid GITSIGN_REKOR_MODE: must be a single line without control characters");
+  }
+  signEnv.GITSIGN_REKOR_MODE = effectiveRekorMode;
   const args = [
     "-c",
     "user.name=github-actions[bot]",
@@ -652,6 +670,8 @@ async function createGitsignAnnotatedTag(options) {
     `gpg.x509.program=${options.gitsignPath}`,
     "-c",
     "tag.gpgSign=true",
+    "-c",
+    `gitsign.rekorMode=${effectiveRekorMode}`,
     "tag",
     "-s"
   ];
@@ -661,7 +681,7 @@ async function createGitsignAnnotatedTag(options) {
   args.push("-m", msg, "--", safeTag, options.targetSha);
   const res = await execCommand("git", args, {
     cwd: options.workingDir,
-    env: options.env
+    env: signEnv
   });
   if (res.exitCode !== 0) {
     throw new Error(
@@ -1837,7 +1857,8 @@ async function runAction(options = {}) {
       tagName: safeNextTag,
       targetSha,
       gitsignPath: gitsignBin,
-      env
+      env,
+      platform: process.platform
     });
     info(`Pushing signed tag ${safeNextTag}...`, stream);
     await pushTagWithToken({
@@ -1908,7 +1929,8 @@ async function runAction(options = {}) {
           gitsignPath: gitsignBin,
           force: true,
           message: `Release ${safeNextTag} (${plannedFloatingTag})`,
-          env
+          env,
+          platform: process.platform
         });
         await pushTagWithToken({
           workingDir,
