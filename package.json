@@ -1,0 +1,26 @@
+{
+  "name": "semrel-action",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "GitHub Action to install semrel, compute semantic versions from conventional commits, optionally sign annotated tags with keyless gitsign, and publish GitHub Releases.",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.2.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/greatliontech/semrel-action.git"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc && node esbuild.mjs",
+    "check": "npm run typecheck && npm run build",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "esbuild": "^0.25.0",
+    "typescript": "^5.7.2"
+  }
+}

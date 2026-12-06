@@ -1,0 +1,34 @@
+version: "3"
+
+tasks:
+  default:
+    deps: [check]
+
+  install:
+    desc: Install npm devDependencies
+    cmds:
+      - npm install
+
+  typecheck:
+    desc: Type-check TypeScript sources strictly
+    cmds:
+      - npm run typecheck
+
+  build:
+    desc: Compile TypeScript and bundle dist/index.js
+    cmds:
+      - npm run build
+
+  test:
+    desc: Run unit and integration test suites
+    deps: [build]
+    cmds:
+      - npm test
+
+  check:
+    desc: Run npm audit, strict typecheck, build, test suite, and dist freshness check
+    cmds:
+      - npm audit
+      - task: typecheck
+      - task: test
+      - test -z "$(git status --porcelain -- dist/)"

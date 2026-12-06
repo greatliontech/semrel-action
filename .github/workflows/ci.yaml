@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+
+      - name: Dogfood semrel-action setup-only (SemVer release discovery)
+        id: dogfood
+        uses: ./
+        with:
+          version: latest
+          setup-only: true
+
+      - name: Verify dogfooded semrel binary on PATH
+        shell: bash
+        env:
+          SEMREL_VERSION: ${{ steps.dogfood.outputs.semrel-version }}
+        run: |
+          test -n "$SEMREL_VERSION"
+          semrel --version
+
+      - name: Dogfood semrel-action dry-run calculation
+        id: dry
+        uses: ./
+        with:
+          semrel-path: ${{ steps.dogfood.outputs.semrel-path }}
+          release: true
+          dry-run: true
+
+      - name: Verify dry-run outputs
+        shell: bash
+        env:
+          RELEASED: ${{ steps.dry.outputs.released }}
+          CURRENT_VERSION: ${{ steps.dry.outputs.current-version }}
+          NEXT_VERSION: ${{ steps.dry.outputs.next-version }}
+        run: |
+          test "$RELEASED" = "false"
+          test -n "$CURRENT_VERSION"
+          test -n "$NEXT_VERSION"
+
+      - name: Install npm dependencies and audit
+        shell: bash
+        run: |
+          npm ci
+          npm audit
+
+      - name: Typecheck, bundle, and verify dist/ is up to date
+        shell: bash
+        run: |
+          npm run check
+          test -z "$(git status --porcelain -- dist/)"
+
+      - name: Run unit, bundle, and live semrel integration tests
+        shell: bash
+        run: npm test
+        env:
+          SEMREL_TEST_BINARY: ${{ steps.dogfood.outputs.semrel-path }}

@@ -1,0 +1,116 @@
+name: "semrel"
+description: "Install semrel, calculate semantic versions from conventional commits, optionally sign annotated tags with keyless gitsign, and publish GitHub Releases."
+author: "Great Lion Tech"
+branding:
+  icon: "tag"
+  color: "blue"
+
+inputs:
+  version:
+    description: "semrel release tag to install ('latest' selects the highest stable SemVer release from the release list, ignoring GitHub's /releases/latest flag; or specify an explicit tag such as '0.7.0' or 'v0.8.0')."
+    required: false
+    default: "latest"
+  semrel-path:
+    description: "Explicit path (absolute or relative to GITHUB_WORKSPACE) to a pre-installed semrel executable (skips download)."
+    required: false
+    default: ""
+  setup-only:
+    description: "Install semrel (and gitsign when sign-tag is 'gitsign') onto PATH without computing versions or creating a release."
+    required: false
+    default: "false"
+  working-directory:
+    description: "Repository directory relative to GITHUB_WORKSPACE where semrel and git run."
+    required: false
+    default: "."
+  prerelease:
+    description: "Optional --prerelease suffix passed to semrel (for example 'rc.1')."
+    required: false
+    default: ""
+  build:
+    description: "Optional --build metadata passed to semrel."
+    required: false
+    default: ""
+  current-branch-only:
+    description: "Pass --current-branch-only to semrel so only tags reachable from the current branch are considered."
+    required: false
+    default: "false"
+  release:
+    description: "When 'true' and next-version differs from current-version, create the GitHub Release (and signed tag if sign-tag is 'gitsign')."
+    required: false
+    default: "false"
+  target:
+    description: "Target commit SHA or ref for the created tag/release (defaults to HEAD SHA in working-directory; version calculation always evaluates HEAD)."
+    required: false
+    default: ""
+  draft:
+    description: "Create the GitHub Release as a draft (cannot be combined with sign-tag: gitsign)."
+    required: false
+    default: "false"
+  mark-prerelease:
+    description: "Mark the GitHub Release as a prerelease: 'auto' (true when next-version contains a SemVer prerelease segment), 'true', or 'false'."
+    required: false
+    default: "auto"
+  make-latest:
+    description: "GitHub Releases make_latest flag: 'auto' ('false' for draft or prerelease releases, otherwise 'true'), 'true', 'false', or 'legacy'. Explicitly passing 'true' for a draft or prerelease fails fast."
+    required: false
+    default: "auto"
+  floating-major:
+    description: "When 'true' and a non-draft, non-prerelease release is created, create or update the floating major tag (for example 'v0' or 'v1')."
+    required: false
+    default: "false"
+  sign-tag:
+    description: "Tag signing mode when creating releases: 'none' (GitHub Release API tag) or 'gitsign' (keyless Sigstore OIDC annotated tag; requires id-token: write, semrel >= 0.7.1, and draft: false)."
+    required: false
+    default: "none"
+  gitsign-version:
+    description: "Exact sigstore/gitsign release tag to install and SHA-256-verify when sign-tag is 'gitsign'."
+    required: false
+    default: "v0.18.0"
+  gitsign-path:
+    description: "Explicit path (absolute or relative to GITHUB_WORKSPACE) to a pre-installed gitsign executable."
+    required: false
+    default: ""
+  dry-run:
+    description: "Compute versions and release notes without creating/pushing Git tags or GitHub Releases."
+    required: false
+    default: "false"
+  token:
+    description: "GitHub token used to download semrel and gitsign release binaries from GitHub (isolated to github.com API origin)."
+    required: false
+    default: ${{ github.token }}
+  release-token:
+    description: "GitHub token used to push signed tags and create GitHub Releases (defaults to 'token' when empty)."
+    required: false
+    default: ""
+  repository:
+    description: "Target GitHub repository in 'owner/repo' format (defaults to github.repository)."
+    required: false
+    default: ${{ github.repository }}
+
+outputs:
+  semrel-version:
+    description: "Resolved semrel version installed or detected."
+  semrel-path:
+    description: "Absolute path to the semrel executable."
+  current-version:
+    description: "Current release tag reported by semrel (empty in setup-only mode)."
+  next-version:
+    description: "Next release tag calculated by semrel (empty in setup-only mode)."
+  released:
+    description: "'true' if a new GitHub Release was created in this invocation, otherwise 'false'."
+  release-id:
+    description: "Numeric ID of the created GitHub Release (empty when not released)."
+  release-url:
+    description: "HTML URL of the created GitHub Release (empty when not released)."
+  upload-url:
+    description: "Upload URL template of the created GitHub Release (empty when not released)."
+  floating-tag:
+    description: "Floating major tag updated when floating-major is 'true' and a stable release was created."
+  tag-signed:
+    description: "'true' if the created release tag was signed via gitsign, otherwise 'false'."
+  notes:
+    description: "Generated markdown release notes when next-version differs from current-version."
+
+runs:
+  using: "node24"
+  main: "dist/index.js"
